@@ -1,0 +1,1270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EMR – Med Rec Prototype v2</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --navy: #0f1f3d;
+            --navy-mid: #162848;
+            --slate: #1e3a5f;
+            --accent: #3b82f6;
+            --accent-glow: rgba(59,130,246,0.25);
+            --red: #ef4444;
+            --amber: #f59e0b;
+            --green: #10b981;
+            --purple: #8b5cf6;
+        }
+        * { font-family: 'IBM Plex Sans', sans-serif; }
+        body { background: #f0f4f8; }
+
+        /* ── Floating Call Window ── */
+        #call-overlay {
+            display: none;
+            position: fixed;
+            z-index: 9999;
+            bottom: 28px;
+            right: 28px;
+            width: 380px;
+            filter: drop-shadow(0 8px 40px rgba(0,0,0,0.45)) drop-shadow(0 0 24px rgba(59,130,246,0.18));
+        }
+        #call-overlay.active { display: block; }
+
+        .call-panel {
+            background: var(--navy);
+            border: 1px solid rgba(59,130,246,0.35);
+            border-radius: 16px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            max-height: 520px;
+            box-shadow: 0 0 0 1px rgba(255,255,255,0.04) inset;
+        }
+
+        .call-header {
+            background: var(--navy-mid);
+            padding: 12px 16px 10px;
+            border-bottom: 1px solid rgba(255,255,255,0.06);
+            cursor: grab;
+            user-select: none;
+        }
+        .call-header:active { cursor: grabbing; }
+
+        .call-header-top {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .avatar-ring {
+            width: 40px; height: 40px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+            display: flex; align-items: center; justify-content: center;
+            font-size: 18px;
+            flex-shrink: 0;
+            position: relative;
+        }
+        .avatar-ring.speaking::before {
+            content: '';
+            position: absolute; inset: -6px;
+            border-radius: 50%;
+            border: 2px solid rgba(59,130,246,0.6);
+            animation: ripple 1.2s ease-out infinite;
+        }
+        .avatar-ring.speaking::after {
+            content: '';
+            position: absolute; inset: -14px;
+            border-radius: 50%;
+            border: 2px solid rgba(59,130,246,0.25);
+            animation: ripple 1.2s ease-out infinite 0.4s;
+        }
+        .avatar-ring.listening {
+            background: linear-gradient(135deg, #10b981, #3b82f6);
+        }
+        .avatar-ring.listening::before {
+            content: '';
+            position: absolute; inset: -6px;
+            border-radius: 50%;
+            border: 2px solid rgba(16,185,129,0.6);
+            animation: ripple 0.8s ease-out infinite;
+        }
+
+        @keyframes ripple {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(1.5); opacity: 0; }
+        }
+
+        /* Waveform bars */
+        .waveform {
+            display: flex; align-items: center; gap: 2px;
+            height: 18px; justify-content: center;
+        }
+        .wave-bar {
+            width: 2px; border-radius: 2px;
+            background: var(--accent);
+            height: 4px;
+            transition: height 0.1s ease;
+        }
+        .waveform.active .wave-bar { animation: wavePulse 0.8s ease-in-out infinite; }
+        .waveform.active .wave-bar:nth-child(2) { animation-delay: 0.1s; }
+        .waveform.active .wave-bar:nth-child(3) { animation-delay: 0.2s; }
+        .waveform.active .wave-bar:nth-child(4) { animation-delay: 0.15s; }
+        .waveform.active .wave-bar:nth-child(5) { animation-delay: 0.05s; }
+        .waveform.active .wave-bar:nth-child(6) { animation-delay: 0.25s; }
+        .waveform.active .wave-bar:nth-child(7) { animation-delay: 0.1s; }
+        .waveform.green .wave-bar { background: var(--green); }
+
+        @keyframes wavePulse {
+            0%, 100% { height: 3px; }
+            50% { height: 14px; }
+        }
+
+        /* Transcript */
+        .transcript-area {
+            flex: 1; overflow-y: auto; padding: 12px 14px;
+            display: flex; flex-direction: column; gap: 8px;
+            min-height: 180px; max-height: 260px;
+        }
+        .transcript-area::-webkit-scrollbar { width: 4px; }
+        .transcript-area::-webkit-scrollbar-track { background: transparent; }
+        .transcript-area::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+
+        .msg-ai {
+            background: rgba(59,130,246,0.12);
+            border: 1px solid rgba(59,130,246,0.2);
+            border-radius: 10px 10px 10px 3px;
+            padding: 8px 10px;
+            color: #c7d8f5;
+            font-size: 12px;
+            line-height: 1.5;
+            max-width: 90%;
+            align-self: flex-start;
+        }
+        .msg-ai .label { font-size: 9px; font-weight: 600; color: #6090d0; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 3px; }
+
+        .msg-patient {
+            background: rgba(16,185,129,0.1);
+            border: 1px solid rgba(16,185,129,0.2);
+            border-radius: 10px 10px 3px 10px;
+            padding: 8px 10px;
+            color: #a7f3d0;
+            font-size: 12px;
+            line-height: 1.5;
+            max-width: 90%;
+            align-self: flex-end;
+        }
+        .msg-patient .label { font-size: 9px; font-weight: 600; color: #34d399; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 3px; }
+
+        .msg-system {
+            text-align: center;
+            font-size: 10px;
+            color: rgba(255,255,255,0.3);
+            font-family: 'IBM Plex Mono', monospace;
+            letter-spacing: 0.05em;
+        }
+
+        .typing-dots {
+            display: flex; gap: 3px; padding: 8px 10px;
+            background: rgba(59,130,246,0.08);
+            border: 1px solid rgba(59,130,246,0.15);
+            border-radius: 10px 10px 10px 3px;
+            align-self: flex-start;
+        }
+        .typing-dots span {
+            width: 5px; height: 5px; border-radius: 50%;
+            background: rgba(59,130,246,0.5);
+            animation: typingBounce 1.2s infinite;
+        }
+        .typing-dots span:nth-child(2) { animation-delay: 0.2s; }
+        .typing-dots span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes typingBounce {
+            0%,80%,100% { transform: translateY(0); }
+            40% { transform: translateY(-5px); }
+        }
+
+        /* Call footer */
+        .call-footer {
+            padding: 10px 14px 12px;
+            border-top: 1px solid rgba(255,255,255,0.06);
+            background: var(--navy-mid);
+        }
+        .status-chip {
+            font-size: 10px; font-family: 'IBM Plex Mono', monospace;
+            font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+            padding: 3px 10px; border-radius: 20px;
+            display: inline-flex; align-items: center; gap: 5px;
+            margin-bottom: 8px;
+        }
+        .status-chip .dot {
+            width: 5px; height: 5px; border-radius: 50%;
+        }
+
+        #end-call-btn {
+            width: 100%;
+            background: rgba(239,68,68,0.15);
+            border: 1px solid rgba(239,68,68,0.4);
+            color: #fca5a5;
+            padding: 7px;
+            border-radius: 8px;
+            font-weight: 600; font-size: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        #end-call-btn:hover { background: rgba(239,68,68,0.3); }
+        #end-call-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        /* ── Override Modal ── */
+        #override-modal {
+            display: none;
+            position: fixed; inset: 0; z-index: 8888;
+            background: rgba(10,18,35,0.75);
+            backdrop-filter: blur(4px);
+            align-items: center; justify-content: center;
+        }
+        #override-modal.active { display: flex; }
+        .override-panel {
+            background: white;
+            border-radius: 14px;
+            padding: 28px;
+            width: 440px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+
+        /* ── DDI Panel ── */
+        #ddi-panel {
+            display: block;
+        }
+        .ddi-item { animation: slideIn 0.35s ease both; }
+        @keyframes slideIn {
+            from { opacity: 0; transform: translateY(12px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ── Risk Counter ── */
+        .risk-badge {
+            display: inline-flex; align-items: center; gap: 4px;
+            font-size: 11px; font-weight: 700;
+            padding: 3px 8px; border-radius: 6px;
+        }
+
+        /* ── Suggested action highlight ── */
+        .btn-suggested {
+            outline: 3px solid #a855f7 !important;
+            outline-offset: 2px;
+            box-shadow: 0 0 0 4px rgba(168,85,247,0.2);
+            position: relative;
+        }
+        .btn-suggested::after {
+            content: '💬 Patient suggested';
+            position: absolute;
+            top: -22px; left: 0;
+            font-size: 9px; font-weight: 700;
+            color: #7c3aed; white-space: nowrap;
+            letter-spacing: 0.04em;
+        }
+        .patient-badge {
+            display: inline-flex; align-items: center; gap: 5px;
+            font-size: 10px; font-weight: 600;
+            background: rgba(168,85,247,0.1);
+            border: 1px solid rgba(168,85,247,0.3);
+            color: #7c3aed;
+            padding: 3px 8px; border-radius: 6px;
+            margin-top: 6px;
+        }
+
+        /* ── Med Cards ── */
+        .med-card { transition: all 0.4s ease; }
+        .med-card.resolved {
+            opacity: 0;
+            transform: scale(0.95);
+            height: 0; padding: 0; margin: 0; overflow: hidden;
+            pointer-events: none;
+        }
+
+        /* Nav pulse */
+        @keyframes subtlePulse {
+            0%,100% { opacity: 1; } 50% { opacity: 0.6; }
+        }
+        .alert-pulse { animation: subtlePulse 2s ease infinite; }
+
+        /* Gold list items */
+        .gold-item { animation: goldAppear 0.35s ease forwards; }
+        @keyframes goldAppear {
+            from { opacity: 0; transform: translateX(10px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 pb-10">
+
+<!-- ═══════════════════════════════════════════
+     FLOATING CALL WINDOW
+═══════════════════════════════════════════ -->
+<div id="call-overlay">
+    <div class="call-panel">
+        <!-- Drag handle header -->
+        <div class="call-header" id="call-drag-handle">
+            <div class="call-header-top">
+                <div class="avatar-ring" id="avatar">🤖</div>
+                <div class="flex-1 min-w-0">
+                    <div class="text-white font-semibold text-sm leading-tight">AI Care Assistant</div>
+                    <div class="text-gray-400 text-xs">Jane Doe · (303) 555-0182</div>
+                </div>
+                <div class="flex flex-col items-end gap-1 flex-shrink-0">
+                    <div class="waveform" id="waveform">
+                        <div class="wave-bar"></div><div class="wave-bar"></div>
+                        <div class="wave-bar"></div><div class="wave-bar"></div>
+                        <div class="wave-bar"></div><div class="wave-bar"></div>
+                        <div class="wave-bar"></div>
+                    </div>
+                    <div id="call-status-label" class="status-chip" style="background:rgba(59,130,246,0.15);color:#93c5fd;">
+                        <span class="dot" style="background:#60a5fa;animation:subtlePulse 1s infinite"></span>
+                        <span id="status-text">Dialing</span>
+                    </div>
+                </div>
+            </div>
+            <div class="text-center mt-1.5" style="font-size:9px;color:rgba(255,255,255,0.2);letter-spacing:0.08em;">⠿ DRAG TO REPOSITION</div>
+        </div>
+
+        <div class="transcript-area" id="transcript"></div>
+
+        <div class="call-footer">
+            <button id="end-call-btn" onclick="endCall()" disabled>📵 End Call</button>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     PRE-CALL PLANNER MODAL
+═══════════════════════════════════════════ -->
+<div id="call-planner-modal" style="display:none;position:fixed;inset:0;z-index:8888;background:rgba(10,18,35,0.7);backdrop-filter:blur(4px);align-items:center;justify-content:center;">
+    <div style="background:white;border-radius:16px;padding:28px;width:480px;max-height:80vh;overflow-y:auto;box-shadow:0 24px 60px rgba(0,0,0,0.3);">
+        <div class="flex items-center gap-3 mb-2">
+            <div style="width:40px;height:40px;border-radius:50%;background:#7c3aed;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0;">📋</div>
+            <div>
+                <h3 class="font-bold text-gray-800 text-base">Plan AI Call Agenda</h3>
+                <p class="text-xs text-gray-500">Select which medications to discuss with Jane. The AI will cover each one in a single call.</p>
+            </div>
+        </div>
+
+        <div class="mt-4 mb-2 flex items-center justify-between">
+            <span class="text-xs font-bold text-gray-500 uppercase tracking-wide">Select Medications</span>
+            <span id="planner-sel-count" class="text-xs text-purple-700 font-semibold">3 selected</span>
+        </div>
+
+        <div id="planner-med-list" class="space-y-2 mb-5"></div>
+
+        <div class="bg-purple-50 border border-purple-200 rounded-lg p-3 mb-5 text-xs text-purple-800">
+            <strong>💡 Tip:</strong> Flagged medications are pre-selected. You can add or remove any med from the agenda before calling.
+        </div>
+
+        <div class="flex gap-2">
+            <button onclick="startCallFromPlanner()" id="planner-start-btn"
+                class="flex-1 bg-purple-700 hover:bg-purple-600 text-white font-bold py-2.5 rounded-xl text-sm transition">
+                📞 Start AI Call
+            </button>
+            <button onclick="closePlanner()" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-2.5 rounded-xl text-sm transition">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     OVERRIDE REASON MODAL
+═══════════════════════════════════════════ -->
+<div id="override-modal">
+    <div class="override-panel">
+        <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center text-xl">⚠️</div>
+            <div>
+                <h3 class="font-bold text-gray-800 text-base">Override Required</h3>
+                <p class="text-sm text-gray-500">This action overrides an AI safety alert</p>
+            </div>
+        </div>
+        <p class="text-sm text-gray-600 mb-3"><strong id="override-med-name"></strong> — clinical rationale required to proceed.</p>
+        <label class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Reason for override</label>
+        <textarea id="override-reason" rows="3" placeholder="e.g. Discussed with attending, patient has residual renal function…"
+            class="w-full mt-1 mb-4 p-3 border border-gray-200 rounded-lg text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-400"></textarea>
+        <div class="flex gap-2">
+            <button onclick="confirmOverride()" class="flex-1 bg-red-600 hover:bg-red-700 text-white font-semibold py-2 rounded-lg text-sm transition">Confirm Override</button>
+            <button onclick="cancelOverride()" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold py-2 rounded-lg text-sm transition">Cancel</button>
+        </div>
+    </div>
+</div>
+
+<!-- ═══════════════════════════════════════════
+     MAIN NAV
+═══════════════════════════════════════════ -->
+<nav class="bg-blue-900 text-white px-6 py-4 shadow-md flex justify-between items-center">
+    <div class="flex items-center gap-3">
+        <span class="font-bold text-lg tracking-tight">Provider EMR</span>
+        <span class="alert-pulse bg-red-500 text-xs px-3 py-1 rounded-full font-semibold">1 New ADT Alert</span>
+    </div>
+    <div class="text-sm text-blue-200">Logged in: Provider NP / RN</div>
+</nav>
+
+<div class="max-w-7xl mx-auto p-6">
+
+    <!-- Patient Header -->
+    <div class="bg-white p-5 rounded-xl shadow-sm mb-5 border-l-4 border-blue-500 flex justify-between items-start">
+        <div>
+            <h1 class="text-xl font-bold text-gray-800">Jane Doe <span class="font-normal text-gray-500 text-base">DOB: 04/12/1958</span></h1>
+            <p class="text-red-600 font-semibold text-sm mt-1">⚠️ Post-Hospitalization Care Activity Triggered</p>
+            <p class="text-xs text-gray-500 mt-1"><strong>Discharge:</strong> Mar 30, 2026 &nbsp;|&nbsp; <strong>Source:</strong> Payer PBM + Hospital C-CDA</p>
+            <p class="text-xs text-blue-600 font-medium mt-1">In-Center Hemodialysis (MWF) · ESKD</p>
+        </div>
+        <button id="call-btn" onclick="openCallPlanner()"
+            class="bg-purple-700 hover:bg-purple-600 text-white font-bold py-2.5 px-5 rounded-xl shadow-md flex items-center gap-2 transition text-sm">
+            📞 AI Voice Call to Patient
+        </button>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+        <!-- ── Left: Med Rec Queue ── -->
+        <div class="bg-white p-6 rounded-xl shadow-sm lg:col-span-7">
+
+            <!-- Header + counters -->
+            <div class="flex justify-between items-center mb-3">
+                <h2 class="text-base font-bold text-gray-800 flex items-center gap-2">
+                    🔄 Medication Reconciliation
+                    <span class="bg-blue-100 text-blue-700 text-xs px-2 py-0.5 rounded font-semibold">AI Match: 85%</span>
+                </h2>
+                <div class="flex items-center gap-2" id="risk-badges">
+                    <span class="risk-badge bg-red-100 text-red-700" id="badge-critical">⛔ 3 Critical</span>
+                    <span class="risk-badge bg-yellow-100 text-yellow-700" id="badge-warn">⚠️ 4 Changes</span>
+                    <span class="risk-badge bg-green-100 text-green-700" id="badge-ok">✓ 3 Match</span>
+                </div>
+            </div>
+
+            <!-- AI Global Insight -->
+            <div class="bg-purple-50 border-l-4 border-purple-500 p-3 rounded-lg mb-5">
+                <p class="text-purple-800 font-bold text-xs mb-1">🤖 AI Clinical Insights</p>
+                <ul class="text-xs text-purple-900 list-disc list-inside space-y-1">
+                    <li><strong>Polypharmacy Risk:</strong> 10+ active medications. High non-adherence risk.</li>
+                    <li><strong>Bundle Alert:</strong> ESA (Epoetin alfa) frequency altered during hospitalization — verify MWF clinic protocol resumes.</li>
+                </ul>
+            </div>
+
+            <!-- ─── CRITICAL MEDS (red) ─── -->
+
+            <!-- Med 2: Gabapentin -->
+            <div id="med-2" class="med-card border-2 border-red-300 p-4 rounded-xl mb-3 bg-red-50">
+                <div class="flex justify-between items-start mb-2">
+                    <div>
+                        <h3 class="font-bold text-gray-800">Gabapentin</h3>
+                        <p class="text-xs text-gray-600 mt-0.5"><strong>Hospital:</strong> 600mg daily &nbsp;|&nbsp; <strong>EMR:</strong> Not on file</p>
+                    </div>
+                    <span class="bg-red-200 text-red-800 text-xs px-2 py-0.5 rounded font-bold">⛔ New · Safety Alert</span>
+                </div>
+                <div class="bg-red-100 border border-red-300 text-red-700 px-3 py-2 rounded-lg text-xs flex gap-2 items-start my-2">
+                    <span class="mt-0.5">⚠️</span>
+                    <span><strong>AI Alert:</strong> Dialysis max dose typically &lt;300mg post-HD. 600mg/day poses high risk of encephalopathy and toxicity.</span>
+                </div>
+                <div id="pfb-med-2"></div>
+                <div class="flex gap-2 mt-2" style="padding-top:6px;">
+                    <button id="btn-med-2-0" onclick="acceptMed('med-2','Gabapentin 300mg post-HD (Renal Adjusted)')" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Adjust to 300mg & Add</button>
+                    <button id="btn-med-2-1" onclick="requireOverride('med-2','Gabapentin 600mg daily','Gabapentin')" class="bg-orange-500 hover:bg-orange-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Override & Add 600mg</button>
+                    <button id="btn-med-2-2" onclick="rejectMed('med-2')" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Reject</button>
+                </div>
+            </div>
+
+            <!-- Med 4: Metformin -->
+            <div id="med-4" class="med-card border-2 border-red-300 p-4 rounded-xl mb-3 bg-red-50">
+                <div class="flex justify-between items-start mb-2">
+                    <div>
+                        <h3 class="font-bold text-gray-800">Metformin</h3>
+                        <p class="text-xs text-gray-600 mt-0.5"><strong>Hospital:</strong> 500mg BID &nbsp;|&nbsp; <strong>EMR:</strong> Not on file</p>
+                    </div>
+                    <span class="bg-red-200 text-red-800 text-xs px-2 py-0.5 rounded font-bold">⛔ New · Contraindicated</span>
+                </div>
+                <div class="bg-red-100 border border-red-300 text-red-700 px-3 py-2 rounded-lg text-xs flex gap-2 items-start my-2">
+                    <span class="mt-0.5">⛔</span>
+                    <span><strong>AI Alert:</strong> CONTRAINDICATED in ESKD (eGFR &lt;30). High risk of lactic acidosis. Do not add.</span>
+                </div>
+                <div id="pfb-med-4"></div>
+                <div class="flex gap-2 mt-2" style="padding-top:6px;">
+                    <button id="btn-med-4-0" onclick="rejectMed('med-4')" class="bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Reject & Flag to PCP</button>
+                    <button id="btn-med-4-1" onclick="requireOverride('med-4','Metformin 500mg BID','Metformin')" class="bg-orange-500 hover:bg-orange-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Override (Requires Reason)</button>
+                </div>
+            </div>
+
+            <!-- Med 7: Furosemide -->
+            <div id="med-7" class="med-card border-2 border-red-300 p-4 rounded-xl mb-3 bg-red-50">
+                <div class="flex justify-between items-start mb-2">
+                    <div>
+                        <h3 class="font-bold text-gray-800">Furosemide (Lasix)</h3>
+                        <p class="text-xs text-gray-600 mt-0.5"><strong>Hospital:</strong> 40mg daily &nbsp;|&nbsp; <strong>EMR:</strong> Not on file</p>
+                    </div>
+                    <span class="bg-red-200 text-red-800 text-xs px-2 py-0.5 rounded font-bold">⛔ New · Safety Alert</span>
+                </div>
+                <div class="bg-red-100 border border-red-300 text-red-700 px-3 py-2 rounded-lg text-xs flex gap-2 items-start my-2">
+                    <span class="mt-0.5">⚠️</span>
+                    <span><strong>AI Alert:</strong> Patient is anuric on HD. Loop diuretics typically discontinued — verify indication with hospitalist.</span>
+                </div>
+                <div id="pfb-med-7"></div>
+                <div class="flex gap-2 mt-2" style="padding-top:6px;">
+                    <button id="btn-med-7-0" onclick="requireOverride('med-7','Furosemide 40mg daily','Furosemide')" class="bg-orange-500 hover:bg-orange-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Override & Add</button>
+                    <button id="btn-med-7-1" onclick="rejectMed('med-7')" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Reject</button>
+                </div>
+            </div>
+
+            <!-- ─── CHANGE MEDS (yellow) ─── -->
+
+            <!-- Med 1: Lisinopril -->
+            <div id="med-1" class="med-card border border-yellow-300 p-4 rounded-xl mb-3 bg-yellow-50">
+                <div class="flex justify-between items-start mb-2">
+                    <div>
+                        <h3 class="font-bold text-gray-800">Lisinopril</h3>
+                        <p class="text-xs text-gray-600 mt-0.5"><strong>Hospital:</strong> 20mg daily &nbsp;|&nbsp; <strong>EMR:</strong> 10mg daily</p>
+                    </div>
+                    <span class="bg-yellow-200 text-yellow-800 text-xs px-2 py-0.5 rounded font-bold">Dose Change</span>
+                </div>
+                <div id="pfb-med-1"></div>
+                <div class="flex gap-2 mt-2" style="padding-top:6px;">
+                    <button id="btn-med-1-0" onclick="acceptMed('med-1','Lisinopril 20mg daily (Updated)')" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Accept 20mg</button>
+                    <button id="btn-med-1-1" onclick="acceptMed('med-1','Lisinopril 10mg daily (Kept)')" class="bg-gray-400 hover:bg-gray-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Keep 10mg</button>
+                </div>
+            </div>
+
+            <!-- Med 5: Epoetin -->
+            <div id="med-5" class="med-card border border-yellow-300 p-4 rounded-xl mb-3 bg-yellow-50">
+                <div class="flex justify-between items-start mb-2">
+                    <div>
+                        <h3 class="font-bold text-gray-800">Epoetin alfa (Epogen)</h3>
+                        <p class="text-xs text-gray-600 mt-0.5"><strong>Hospital:</strong> 4,000u weekly &nbsp;|&nbsp; <strong>EMR:</strong> 4,000u MWF (clinic)</p>
+                    </div>
+                    <span class="bg-yellow-200 text-yellow-800 text-xs px-2 py-0.5 rounded font-bold">Frequency Change</span>
+                </div>
+                <div id="pfb-med-5"></div>
+                <div class="flex gap-2 mt-2" style="padding-top:6px;">
+                    <button id="btn-med-5-0" onclick="acceptMed('med-5','Epoetin alfa 4,000u MWF — Clinic Protocol')" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Revert to MWF Protocol</button>
+                    <button id="btn-med-5-1" onclick="acceptMed('med-5','Epoetin alfa 4,000u weekly')" class="bg-gray-400 hover:bg-gray-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Accept Weekly</button>
+                </div>
+            </div>
+
+            <!-- Med 6: Cinacalcet -->
+            <div id="med-6" class="med-card border border-yellow-300 p-4 rounded-xl mb-3 bg-yellow-50">
+                <div class="flex justify-between items-start mb-2">
+                    <div>
+                        <h3 class="font-bold text-gray-800">Cinacalcet (Sensipar)</h3>
+                        <p class="text-xs text-gray-600 mt-0.5"><strong>Hospital:</strong> 60mg daily &nbsp;|&nbsp; <strong>EMR:</strong> 30mg daily</p>
+                    </div>
+                    <span class="bg-yellow-200 text-yellow-800 text-xs px-2 py-0.5 rounded font-bold">Dose Change</span>
+                </div>
+                <div class="flex gap-2 mt-2">
+                    <button onclick="acceptMed('med-6','Cinacalcet 60mg daily (Updated)')" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Accept 60mg</button>
+                    <button onclick="acceptMed('med-6','Cinacalcet 30mg daily (Kept)')" class="bg-gray-400 hover:bg-gray-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Keep 30mg</button>
+                </div>
+            </div>
+
+            <!-- Med 8: Insulin -->
+            <div id="med-8" class="med-card border border-yellow-300 p-4 rounded-xl mb-3 bg-yellow-50">
+                <div class="flex justify-between items-start mb-2">
+                    <div>
+                        <h3 class="font-bold text-gray-800">Insulin Glargine (Lantus)</h3>
+                        <p class="text-xs text-gray-600 mt-0.5"><strong>Hospital:</strong> 20u QHS &nbsp;|&nbsp; <strong>EMR:</strong> 15u QHS</p>
+                    </div>
+                    <span class="bg-yellow-200 text-yellow-800 text-xs px-2 py-0.5 rounded font-bold">Dose Change</span>
+                </div>
+                <div id="pfb-med-8"></div>
+                <div class="flex gap-2 mt-2" style="padding-top:6px;">
+                    <button id="btn-med-8-0" onclick="acceptMed('med-8','Insulin Glargine 20u at bedtime (Updated)')" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Accept 20u</button>
+                    <button id="btn-med-8-1" onclick="acceptMed('med-8','Insulin Glargine 15u at bedtime (Kept)')" class="bg-gray-400 hover:bg-gray-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Keep 15u</button>
+                </div>
+            </div>
+
+            <!-- ─── MISSING / MATCH (blue/green) ─── -->
+
+            <!-- Med 3: Sevelamer -->
+            <div id="med-3" class="med-card border border-blue-200 p-4 rounded-xl mb-3 bg-blue-50">
+                <div class="flex justify-between items-start mb-2">
+                    <div>
+                        <h3 class="font-bold text-gray-800">Sevelamer (Renvela)</h3>
+                        <p class="text-xs text-gray-600 mt-0.5"><strong>Hospital:</strong> Not listed &nbsp;|&nbsp; <strong>EMR:</strong> 800mg TID with meals</p>
+                    </div>
+                    <span class="bg-blue-200 text-blue-800 text-xs px-2 py-0.5 rounded font-bold">Missing from Discharge</span>
+                </div>
+                <div class="bg-blue-100 border border-blue-300 text-blue-800 px-3 py-2 rounded-lg text-xs flex gap-2 items-start my-2">
+                    <span>💡</span><span><strong>AI Alert:</strong> Phosphate binder omitted. Resume to prevent hyperphosphatemia.</span>
+                </div>
+                <div id="pfb-med-3"></div>
+                <div class="flex gap-2 mt-2" style="padding-top:6px;">
+                    <button id="btn-med-3-0" onclick="acceptMed('med-3','Sevelamer 800mg TID (Resumed)')" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Resume Home Dose</button>
+                    <button id="btn-med-3-1" onclick="rejectMed('med-3')" class="bg-gray-400 hover:bg-gray-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Discontinue</button>
+                </div>
+            </div>
+
+            <!-- Med 9: Aspirin -->
+            <div id="med-9" class="med-card border border-gray-200 p-4 rounded-xl mb-3 bg-gray-50">
+                <div class="flex justify-between items-start mb-2">
+                    <div>
+                        <h3 class="font-bold text-gray-800">Aspirin</h3>
+                        <p class="text-xs text-gray-600 mt-0.5"><strong>Hospital:</strong> 81mg daily &nbsp;|&nbsp; <strong>EMR:</strong> Not on file</p>
+                    </div>
+                    <span class="bg-gray-200 text-gray-700 text-xs px-2 py-0.5 rounded font-bold">New OTC</span>
+                </div>
+                <div class="flex gap-2 mt-2">
+                    <button onclick="acceptMed('med-9','Aspirin 81mg daily')" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Add to Record</button>
+                    <button onclick="rejectMed('med-9')" class="bg-red-400 hover:bg-red-500 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Reject</button>
+                </div>
+            </div>
+
+            <!-- Med 10: Atorvastatin -->
+            <div id="med-10" class="med-card border border-green-200 p-4 rounded-xl mb-3 bg-green-50">
+                <div class="flex justify-between items-start mb-2">
+                    <div>
+                        <h3 class="font-bold text-gray-800">Atorvastatin</h3>
+                        <p class="text-xs text-gray-600 mt-0.5"><strong>Hospital:</strong> 40mg daily &nbsp;|&nbsp; <strong>EMR:</strong> 40mg daily</p>
+                    </div>
+                    <span class="bg-green-200 text-green-800 text-xs px-2 py-0.5 rounded font-bold">✓ Match</span>
+                </div>
+                <div class="flex gap-2 mt-2">
+                    <button onclick="acceptMed('med-10','Atorvastatin 40mg daily (Verified)')" class="bg-green-600 hover:bg-green-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold transition">Confirm Match</button>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ── Right: Gold Standard + DDI ── -->
+        <div class="lg:col-span-5 flex flex-col gap-4">
+
+            <!-- Gold Standard List -->
+            <div class="bg-gray-900 p-5 rounded-xl shadow-sm flex flex-col sticky top-5">
+                <div class="flex justify-between items-center mb-1">
+                    <h2 class="text-base font-bold text-white">⭐ Gold-Standard Med List</h2>
+                    <span class="text-xs text-gray-400 font-mono" id="gold-count">1 med</span>
+                </div>
+                <p class="text-xs text-gray-400 mb-3">Final reconciled list — synced to Payer & Care Team</p>
+
+                <ul id="gold-list" class="space-y-2 mb-4 overflow-y-auto max-h-72 pr-1">
+                    <li class="gold-item bg-gray-800 p-2.5 rounded-lg border border-gray-700 flex justify-between items-center">
+                        <span class="text-xs text-gray-100">Amlodipine 5mg daily</span>
+                        <span class="text-xs text-green-400 font-bold">Verified</span>
+                    </li>
+                </ul>
+
+                <button id="sync-btn" onclick="syncData()" disabled
+                    class="w-full bg-blue-700 text-white font-bold py-2.5 px-4 rounded-xl text-sm transition opacity-40 cursor-not-allowed">
+                    Review Incomplete
+                </button>
+            </div>
+
+            <!-- DDI Panel — always visible, updates live -->
+            <div id="ddi-panel" class="bg-white p-5 rounded-xl shadow-sm border border-gray-200">
+                <h3 class="font-bold text-gray-800 text-sm mb-3 flex items-center gap-2">
+                    🔬 Drug Interaction Check
+                    <span id="ddi-badge" class="bg-gray-100 text-gray-500 text-xs px-2 py-0.5 rounded font-semibold">Monitoring live…</span>
+                </h3>
+                <div id="ddi-results">
+                    <p class="text-xs text-gray-400 italic">No interactions detected yet. Add medications to the gold list to begin checking.</p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+// ═══════════════════════════════
+//  DRAGGABLE CALL WINDOW
+// ═══════════════════════════════
+(function() {
+    let dragging = false, ox = 0, oy = 0;
+    document.addEventListener('DOMContentLoaded', () => {
+        const handle = document.getElementById('call-drag-handle');
+        const win = document.getElementById('call-overlay');
+        if (!handle || !win) return;
+        handle.addEventListener('mousedown', e => {
+            dragging = true;
+            const rect = win.getBoundingClientRect();
+            // Switch from bottom/right to top/left anchoring when drag starts
+            win.style.bottom = 'auto';
+            win.style.right = 'auto';
+            win.style.top = rect.top + 'px';
+            win.style.left = rect.left + 'px';
+            ox = e.clientX - rect.left;
+            oy = e.clientY - rect.top;
+            e.preventDefault();
+        });
+        document.addEventListener('mousemove', e => {
+            if (!dragging) return;
+            let x = e.clientX - ox;
+            let y = e.clientY - oy;
+            // Clamp to viewport
+            x = Math.max(0, Math.min(window.innerWidth - win.offsetWidth, x));
+            y = Math.max(0, Math.min(window.innerHeight - win.offsetHeight, y));
+            win.style.left = x + 'px';
+            win.style.top = y + 'px';
+        });
+        document.addEventListener('mouseup', () => { dragging = false; });
+    });
+})();
+
+// ═══════════════════════════════
+//  STATE
+// ═══════════════════════════════
+let pendingMeds = 10;
+let goldCount = 1;
+let overridePending = null; // { medId, medText, medName }
+
+// ═══════════════════════════════
+//  MED ACTIONS
+// ═══════════════════════════════
+function acceptMed(id, text) {
+    resolveMed(id);
+    addToGold(text, 'Added');
+    updateCounters();
+}
+
+function rejectMed(id) {
+    resolveMed(id);
+    updateCounters();
+}
+
+function resolveMed(id) {
+    const el = document.getElementById(id);
+    el.classList.add('resolved');
+    el.style.borderColor = '';
+    pendingMeds--;
+    setTimeout(() => el.style.display = 'none', 400);
+}
+
+function addToGold(text, label) {
+    goldCount++;
+    document.getElementById('gold-count').textContent = goldCount + ' med' + (goldCount !== 1 ? 's' : '');
+    const list = document.getElementById('gold-list');
+    const li = document.createElement('li');
+    li.className = 'gold-item bg-blue-950 p-2.5 rounded-lg border border-blue-800 flex justify-between items-center';
+    li.innerHTML = `<span class="text-xs text-gray-100">${text}</span><span class="text-xs text-blue-300 font-bold">${label}</span>`;
+    list.appendChild(li);
+    setTimeout(() => list.scrollTop = list.scrollHeight, 50);
+    runDDICheck(); // live update
+}
+
+function updateCounters() {
+    if (pendingMeds <= 0) {
+        document.getElementById('sync-btn').disabled = false;
+        document.getElementById('sync-btn').classList.remove('opacity-40','cursor-not-allowed','bg-blue-700');
+        document.getElementById('sync-btn').classList.add('bg-green-600','hover:bg-green-500');
+        document.getElementById('sync-btn').textContent = '✨ Approve & Sync via C-CDA';
+    }
+}
+
+function syncData() {
+    const btn = document.getElementById('sync-btn');
+    btn.textContent = 'Syncing to Care Team...';
+    btn.classList.add('bg-yellow-500');
+    setTimeout(() => {
+        btn.textContent = '✅ Synced to Payer & EMR';
+        btn.classList.remove('bg-yellow-500','bg-green-600','hover:bg-green-500');
+        btn.classList.add('bg-green-800');
+    }, 1500);
+}
+
+// ═══════════════════════════════
+//  OVERRIDE MODAL
+// ═══════════════════════════════
+function requireOverride(medId, medText, medName) {
+    overridePending = { medId, medText, medName };
+    document.getElementById('override-med-name').textContent = medName;
+    document.getElementById('override-reason').value = '';
+    document.getElementById('override-modal').classList.add('active');
+}
+
+function confirmOverride() {
+    const reason = document.getElementById('override-reason').value.trim();
+    if (!reason) {
+        document.getElementById('override-reason').classList.add('ring-2','ring-red-400');
+        document.getElementById('override-reason').placeholder = 'Reason is required to override';
+        return;
+    }
+    document.getElementById('override-modal').classList.remove('active');
+    if (overridePending) {
+        acceptMed(overridePending.medId, overridePending.medText + ' [Override: ' + reason.substring(0,40) + '…]');
+        overridePending = null;
+    }
+}
+
+function cancelOverride() {
+    document.getElementById('override-modal').classList.remove('active');
+    overridePending = null;
+}
+
+// ═══════════════════════════════
+//  DDI CHECK
+// ═══════════════════════════════
+// ═══════════════════════════════
+//  DDI CHECK (LIVE)
+// ═══════════════════════════════
+const DDI_INTERACTIONS = [
+    { drugs: ['Lisinopril','Aspirin'], severity: 'moderate', msg: 'NSAIDs can blunt the antihypertensive effect of ACE inhibitors. Monitor BP closely.' },
+    { drugs: ['Insulin','Lisinopril'], severity: 'moderate', msg: 'ACE inhibitors may potentiate hypoglycemic effects of insulin. Watch for low blood sugar.' },
+    { drugs: ['Atorvastatin','Aspirin'], severity: 'low', msg: 'Combination generally well tolerated. No dose adjustment needed.' },
+    { drugs: ['Gabapentin','Insulin'], severity: 'moderate', msg: 'CNS depressants may mask hypoglycemia symptoms. Educate patient on signs.' },
+    { drugs: ['Cinacalcet','Atorvastatin'], severity: 'low', msg: 'Cinacalcet may slightly increase atorvastatin exposure. Standard monitoring applies.' },
+];
+
+function runDDICheck() {
+    const goldItems = document.querySelectorAll('#gold-list li span:first-child');
+    const finalMeds = Array.from(goldItems).map(s => s.textContent);
+
+    const found = DDI_INTERACTIONS.filter(ddi =>
+        ddi.drugs.every(drug => finalMeds.some(m => m.toLowerCase().includes(drug.toLowerCase())))
+    );
+
+    const results = document.getElementById('ddi-results');
+    const badge = document.getElementById('ddi-badge');
+    const panel = document.getElementById('ddi-panel');
+
+    if (found.length === 0) {
+        results.innerHTML = `<p class="text-xs text-gray-400 italic">No interactions detected yet. Add medications to the gold list to begin checking.</p>`;
+        badge.className = 'bg-gray-100 text-gray-500 text-xs px-2 py-0.5 rounded font-semibold';
+        badge.textContent = 'Monitoring live…';
+        panel.style.borderColor = '#e5e7eb';
+        return;
+    }
+
+    const hasMod = found.some(d => d.severity === 'moderate');
+    if (hasMod) {
+        badge.className = 'bg-orange-100 text-orange-700 text-xs px-2 py-0.5 rounded font-semibold';
+        badge.textContent = found.length + ' interaction' + (found.length > 1 ? 's' : '') + ' found';
+        panel.style.borderColor = '#fb923c';
+    } else {
+        badge.className = 'bg-yellow-100 text-yellow-700 text-xs px-2 py-0.5 rounded font-semibold';
+        badge.textContent = found.length + ' low-risk flag' + (found.length > 1 ? 's' : '');
+        panel.style.borderColor = '#fbbf24';
+    }
+
+    results.innerHTML = found.map((d, i) => {
+        const isMod = d.severity === 'moderate';
+        const colors = isMod
+            ? 'bg-orange-50 border-orange-200 text-orange-800'
+            : 'bg-yellow-50 border-yellow-200 text-yellow-800';
+        const icon = isMod ? '🔶' : '⚠️';
+        return `<div class="ddi-item text-xs ${colors} border rounded-lg p-3 mb-2" style="animation-delay:${i * 0.08}s">
+            <div class="font-bold mb-0.5">${icon} ${d.drugs.join(' + ')} <span class="font-normal uppercase tracking-wide opacity-60">${d.severity}</span></div>
+            <div class="opacity-90">${d.msg}</div>
+        </div>`;
+    }).join('');
+}
+
+// ═══════════════════════════════
+//  MED CALL SCRIPTS
+//  Each med has: name, flag type, question, highlight element id, and acknowledgment branches
+// ═══════════════════════════════
+const MED_CALL_SCRIPTS = [
+    {
+        id: 'med-2', name: 'New pain or sleep pill', flagged: true, tag: '⛔ Safety Alert',
+        question: "Did the hospital start you on any new pills — maybe something for pain, tingling, or sleep?",
+        ack: {
+            yes: "Got it. One of those can be too strong for dialysis patients, so we'll sort out the right dose — nothing you need to do.",
+            no:  "That's helpful, thank you. We'll double-check with your doctor.",
+            default: "Understood. Our team will follow up."
+        },
+        suggest: { yes: 0, no: 2, default: null }
+        // yes → Adjust to 300mg (btn-med-2-0) | no → Reject (btn-med-2-2)
+    },
+    {
+        id: 'med-4', name: 'Blood sugar pill', flagged: true, tag: '⛔ Contraindicated',
+        question: "Did the hospital give you any new pills for blood sugar or diabetes?",
+        ack: {
+            yes: "Thank you. One of those isn't safe for dialysis patients, so we'll talk to your doctor about a better option.",
+            no:  "Perfect. We just needed to check — we'll update your records.",
+            default: "Got it. Our team will review your records."
+        },
+        suggest: { yes: 0, no: 0, default: 0 }
+        // Always suggest Reject & Flag (btn-med-4-0)
+    },
+    {
+        id: 'med-7', name: 'Swelling or water pill', flagged: true, tag: '⛔ Safety Alert',
+        question: "Have you noticed any swelling in your legs or feet since you got home?",
+        ack: {
+            yes: "Thanks for telling me that. Let your dialysis team know at your next session — they can help with that.",
+            no:  "Good. If that changes, call us right away.",
+            default: "We'll make a note and your team will check in."
+        },
+        suggest: { yes: 0, no: 1, default: null }
+        // yes → Override & Add (btn-med-7-0) | no → Reject (btn-med-7-1)
+    },
+    {
+        id: 'med-1', name: 'Blood pressure pill', flagged: false, tag: 'Dose Change',
+        question: "Since you've been home, have you felt dizzy or lightheaded at all — especially when standing up?",
+        ack: {
+            yes: "Thank you — that's important to know. Take it easy when you stand, and we'll have someone call you about your blood pressure pill.",
+            no:  "Great to hear. We'll note that and check your blood pressure at your next visit.",
+            default: "Got it. Your nurse will follow up."
+        },
+        suggest: { yes: 1, no: 0, default: null }
+        // yes (dizzy) → Keep 10mg (btn-med-1-1) | no → Accept 20mg (btn-med-1-0)
+    },
+    {
+        id: 'med-3', name: 'Pill with meals', flagged: false, tag: 'Missing from Discharge',
+        question: "Before the hospital, were you taking a pill with your meals — two or three times a day with food?",
+        ack: {
+            yes: "Good — please keep taking that one with your meals. The hospital may have missed it on your paperwork.",
+            no:  "No worries. We'll check your records and follow up.",
+            default: "Got it. We'll make sure nothing was accidentally left off."
+        },
+        suggest: { yes: 0, no: 1, default: null }
+        // yes → Resume (btn-med-3-0) | no → Discontinue (btn-med-3-1)
+    },
+    {
+        id: 'med-8', name: 'Nighttime insulin', flagged: false, tag: 'Dose Change',
+        question: "Have you had any moments since coming home where you felt shaky, sweaty, or really hungry all of a sudden?",
+        ack: {
+            yes: "Thank you for telling me. Keep juice or crackers nearby just in case, and our nurse will call you today.",
+            no:  "That's great. Keep checking your blood sugar as usual.",
+            default: "We'll have your care team review your insulin at your next visit."
+        },
+        suggest: { yes: 1, no: 0, default: null }
+        // yes (low sugar signs) → Keep 15u (btn-med-8-1) | no → Accept 20u (btn-med-8-0)
+    },
+    {
+        id: 'med-5', name: 'Dialysis injection', flagged: false, tag: 'Frequency Change',
+        question: "For the injections you get at dialysis — did anyone at the hospital mention giving those differently at home?",
+        ack: {
+            yes: "Thanks for flagging that. Those should only be given at the clinic — we'll sort it out.",
+            no:  "Perfect, nothing changes for you. We just wanted to confirm.",
+            default: "Good. Your clinic handles those — nothing extra needed at home."
+        },
+        suggest: { yes: null, no: 0, default: 0 }
+        // Always suggest Revert to MWF (btn-med-5-0)
+    },
+];
+// ═══════════════════════════════
+//  PRE-CALL PLANNER
+// ═══════════════════════════════
+function openCallPlanner() {
+    const list = document.getElementById('planner-med-list');
+    list.innerHTML = MED_CALL_SCRIPTS.map(med => {
+        const flagColor = med.flagged
+            ? 'border-red-200 bg-red-50'
+            : 'border-gray-200 bg-gray-50';
+        const tagColor = med.flagged
+            ? 'bg-red-100 text-red-700'
+            : 'bg-gray-200 text-gray-600';
+        return `
+        <label class="flex items-center gap-3 p-3 rounded-lg border ${flagColor} cursor-pointer hover:border-purple-300 transition">
+            <input type="checkbox" class="planner-check w-4 h-4 accent-purple-600 flex-shrink-0" data-med-id="${med.id}" ${med.flagged ? 'checked' : ''} onchange="updatePlannerCount()">
+            <div class="flex-1 min-w-0">
+                <div class="text-sm font-semibold text-gray-800">${med.name}</div>
+            </div>
+            <span class="text-xs font-semibold px-2 py-0.5 rounded ${tagColor} flex-shrink-0">${med.tag}</span>
+        </label>`;
+    }).join('');
+
+    updatePlannerCount();
+    const modal = document.getElementById('call-planner-modal');
+    modal.style.display = 'flex';
+}
+
+function updatePlannerCount() {
+    const checked = document.querySelectorAll('.planner-check:checked').length;
+    document.getElementById('planner-sel-count').textContent = checked + ' selected';
+    document.getElementById('planner-start-btn').disabled = checked === 0;
+    document.getElementById('planner-start-btn').style.opacity = checked === 0 ? '0.4' : '1';
+}
+
+function closePlanner() {
+    document.getElementById('call-planner-modal').style.display = 'none';
+}
+
+function startCallFromPlanner() {
+    // Build ordered queue from checked boxes (preserve MED_CALL_SCRIPTS order)
+    const checkedIds = Array.from(document.querySelectorAll('.planner-check:checked')).map(c => c.dataset.medId);
+    callQueue = MED_CALL_SCRIPTS.filter(m => checkedIds.includes(m.id));
+    closePlanner();
+    initiateCall();
+}
+
+// ═══════════════════════════════
+//  VOICE CALL — MULTI-MED SEQUENTIAL
+// ═══════════════════════════════
+let callQueue = [];
+let callQueueIndex = 0;
+let recognition = null;
+let isListening = false;
+
+function initiateCall() {
+    document.getElementById('call-btn').disabled = true;
+    document.getElementById('call-btn').classList.add('opacity-50','cursor-not-allowed');
+    document.getElementById('call-overlay').classList.add('active');
+    document.getElementById('end-call-btn').disabled = true;
+    callQueueIndex = 0;
+    document.getElementById('transcript').innerHTML = '';
+
+    appendSystemMsg('Connecting to (303) 555-0182…');
+
+    setTimeout(() => {
+        appendSystemMsg('Call connected · 00:00');
+        document.getElementById('end-call-btn').disabled = false;
+        setCallState('speaking', 'AI Speaking');
+
+        const greeting = "Hi Jane, this is the care team at your dialysis clinic. We're just calling to check in quickly after your hospital stay. I have " +
+            (callQueue.length === 1 ? "just one quick question" : callQueue.length + " quick questions") + " for you — it'll only take a minute.";
+
+        speakAI(greeting, () => {
+            setTimeout(() => askNextMed(), 800);
+        });
+    }, 1800);
+}
+
+function askNextMed() {
+    if (callQueueIndex >= callQueue.length) {
+        closeCallSequence();
+        return;
+    }
+
+    const med = callQueue[callQueueIndex];
+
+    // Show progress indicator in transcript
+    appendSystemMsg(`Medication ${callQueueIndex + 1} of ${callQueue.length}: ${med.name}`);
+
+    // Highlight the med card on the EMR
+    const card = document.getElementById(med.id);
+    if (card) {
+        // Remove previous highlights
+        document.querySelectorAll('.med-card').forEach(c => c.classList.remove('ring-4','ring-purple-400'));
+        card.classList.add('ring-4','ring-purple-400');
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    setCallState('speaking', 'AI Speaking');
+    speakAI(med.question, () => {
+        setCallState('listening', 'Listening for patient…');
+        startListening(med);
+    });
+}
+
+function suggestMedAction(med, branch) {
+    const btnIndex = med.suggest ? med.suggest[branch] : null;
+    const pfb = document.getElementById('pfb-' + med.id);
+    const card = document.getElementById(med.id);
+    if (!card) return;
+
+    // Remove call ring, add a softer reviewed border
+    card.classList.remove('ring-4','ring-purple-400');
+    card.style.borderColor = '#a855f7';
+
+    // Show patient feedback badge
+    if (pfb) {
+        const labels = { yes: '✓ Yes', no: '✗ No', default: '~ Unclear' };
+        pfb.innerHTML = `<span class="patient-badge">📞 Patient said: ${labels[branch] || branch}</span>`;
+    }
+
+    // Highlight the suggested button
+    if (btnIndex !== null && btnIndex !== undefined) {
+        // Clear any previous suggestions on this card
+        for (let i = 0; i < 3; i++) {
+            const b = document.getElementById('btn-' + med.id + '-' + i);
+            if (b) b.classList.remove('btn-suggested');
+        }
+        const btn = document.getElementById('btn-' + med.id + '-' + btnIndex);
+        if (btn) {
+            btn.classList.add('btn-suggested');
+            // Scroll card into view smoothly
+            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }
+}
+
+function handlePatientResponse(text, med) {
+    isListening = false;
+    const lower = text.toLowerCase();
+    let branch = 'default';
+    if (lower.includes('yes') || lower.includes('yeah') || lower.includes('correct') || lower.includes('did') || lower === 'yes') branch = 'yes';
+    else if (lower.includes('no') || lower.includes('didn') || lower.includes('nope') || lower === 'no') branch = 'no';
+
+    const ack = med.ack[branch] || med.ack.default;
+
+    // Update the med card with patient's response + suggest action
+    suggestMedAction(med, branch);
+
+    setCallState('speaking', 'AI Speaking');
+    setTimeout(() => {
+        speakAI(ack, () => {
+            callQueueIndex++;
+            setTimeout(() => askNextMed(), 500);
+        });
+    }, 400);
+}
+
+function closeCallSequence() {
+    const closing = "That's everything, Jane — thank you. If anything feels off, please call us. We'll see you at your next session. Take care!";
+    setCallState('speaking', 'AI Speaking');
+    speakAI(closing, () => {
+        setCallState('complete', 'Call Complete');
+        appendSystemMsg('Call complete · All items logged to chart');
+        document.getElementById('waveform').classList.remove('active','green');
+        document.getElementById('avatar').classList.remove('speaking','listening');
+        document.getElementById('avatar').textContent = '✅';
+        document.querySelectorAll('.med-card').forEach(c => c.classList.remove('ring-4','ring-purple-400'));
+    });
+}
+
+function speakAI(text, onEnd) {
+    appendMsg('ai', text);
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(text);
+    utt.rate = 0.92;
+    utt.pitch = 1.05;
+    document.getElementById('waveform').classList.add('active');
+    document.getElementById('avatar').classList.add('speaking');
+
+    utt.onend = () => {
+        document.getElementById('waveform').classList.remove('active');
+        document.getElementById('avatar').classList.remove('speaking');
+        if (onEnd) onEnd();
+    };
+    utt.onerror = () => { if (onEnd) onEnd(); };
+    window.speechSynthesis.speak(utt);
+}
+
+function startListening(med) {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+        showManualResponseButtons(med);
+        return;
+    }
+
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    recognition = new SR();
+    recognition.lang = 'en-US';
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+
+    let finalTranscript = '';
+    let interimEl = null;
+
+    recognition.onresult = (e) => {
+        let interim = '';
+        finalTranscript = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+            if (e.results[i].isFinal) finalTranscript += e.results[i][0].transcript;
+            else interim += e.results[i][0].transcript;
+        }
+        if (!interimEl) {
+            interimEl = document.createElement('div');
+            interimEl.className = 'msg-patient';
+            interimEl.innerHTML = '<div class="label">Jane (Patient)</div><div id="interim-text" class="italic opacity-60"></div>';
+            document.getElementById('transcript').appendChild(interimEl);
+            scrollTranscript();
+        }
+        document.getElementById('interim-text').textContent = interim || finalTranscript;
+    };
+
+    recognition.onend = () => {
+        if (interimEl) { interimEl.remove(); interimEl = null; }
+        if (finalTranscript.trim()) {
+            appendMsg('patient', finalTranscript.trim());
+            handlePatientResponse(finalTranscript.trim(), med);
+        } else {
+            appendSystemMsg('No response detected — choose an option:');
+            showManualResponseButtons(med);
+        }
+    };
+
+    recognition.onerror = (e) => {
+        if (e.error === 'not-allowed') {
+            appendSystemMsg('Microphone access denied — choose an option:');
+            showManualResponseButtons(med);
+        }
+    };
+
+    recognition.start();
+    isListening = true;
+    setTimeout(() => {
+        if (isListening && recognition) { recognition.stop(); isListening = false; }
+    }, 12000);
+}
+
+function showManualResponseButtons(med) {
+    setCallState('listening', 'Select patient response');
+    const div = document.createElement('div');
+    div.className = 'flex gap-2 flex-wrap px-1 py-1';
+    div.innerHTML = `
+        <button onclick="manualResponse('yes', '${med.id}')" class="bg-green-700 hover:bg-green-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">✓ Yes</button>
+        <button onclick="manualResponse('no', '${med.id}')" class="bg-gray-600 hover:bg-gray-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">✗ No</button>
+        <button onclick="manualResponse('default', '${med.id}')" class="bg-blue-700 hover:bg-blue-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">~ Unclear</button>
+    `;
+    document.getElementById('transcript').appendChild(div);
+    scrollTranscript();
+}
+
+function manualResponse(key, medId) {
+    // Remove all manual button rows
+    document.getElementById('transcript').querySelectorAll('.flex.gap-2.flex-wrap').forEach(el => el.remove());
+    const labels = { yes: "Yes", no: "No", default: "Not sure" };
+    appendMsg('patient', labels[key] || key);
+    const med = MED_CALL_SCRIPTS.find(m => m.id === medId);
+    if (med) handlePatientResponse(key, med);
+}
+
+function endCall() {
+    window.speechSynthesis.cancel();
+    if (recognition) { recognition.abort(); isListening = false; }
+    setCallState('complete', 'Call Ended');
+    appendSystemMsg('Call ended by provider.');
+    document.getElementById('waveform').classList.remove('active');
+    document.getElementById('avatar').classList.remove('speaking','listening');
+    document.querySelectorAll('.med-card').forEach(c => c.classList.remove('ring-4','ring-purple-400'));
+    setTimeout(() => {
+        document.getElementById('call-overlay').classList.remove('active');
+        document.getElementById('call-btn').disabled = false;
+        document.getElementById('call-btn').classList.remove('opacity-50','cursor-not-allowed');
+        document.getElementById('call-btn').textContent = '📞 AI Voice Call (Again)';
+    }, 1500);
+}
+
+function setCallState(state, label) {
+    const avatar = document.getElementById('avatar');
+    const wf = document.getElementById('waveform');
+    const chip = document.getElementById('call-status-label');
+    const statusText = document.getElementById('status-text');
+
+    avatar.className = 'avatar-ring';
+    wf.className = 'waveform mt-3';
+
+    if (state === 'speaking') {
+        avatar.classList.add('speaking');
+        wf.classList.add('active');
+        chip.style.cssText = 'background:rgba(59,130,246,0.15);color:#93c5fd;';
+    } else if (state === 'listening') {
+        avatar.classList.add('listening');
+        wf.classList.add('active','green');
+        chip.style.cssText = 'background:rgba(16,185,129,0.15);color:#6ee7b7;';
+    } else if (state === 'complete') {
+        chip.style.cssText = 'background:rgba(16,185,129,0.2);color:#6ee7b7;';
+    }
+    statusText.textContent = label;
+}
+
+function appendMsg(role, text) {
+    const area = document.getElementById('transcript');
+    const div = document.createElement('div');
+    div.className = role === 'ai' ? 'msg-ai' : 'msg-patient';
+    div.innerHTML = `<div class="label">${role === 'ai' ? 'AI Assistant' : 'Jane (Patient)'}</div>${text}`;
+    area.appendChild(div);
+    scrollTranscript();
+}
+
+function appendSystemMsg(text) {
+    const area = document.getElementById('transcript');
+    const div = document.createElement('div');
+    div.className = 'msg-system';
+    div.textContent = '— ' + text + ' —';
+    area.appendChild(div);
+    scrollTranscript();
+}
+
+function scrollTranscript() {
+    const area = document.getElementById('transcript');
+    setTimeout(() => area.scrollTop = area.scrollHeight, 50);
+}
+</script>
+</body>
+</html>
